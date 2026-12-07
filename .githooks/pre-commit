@@ -1,0 +1,38 @@
+#!/bin/sh
+# Refuse to commit business data to this public repository.
+#  1. Document / sheet / archive files anywhere except tests/golden/.
+#  2. Any staged line containing a string from the local denylist
+#     (~/.config/bookkeeper/denylist, one fixed string per line; kept outside the repo).
+set -eu
+
+fail=0
+files=$(git diff --cached --name-only --diff-filter=ACMR)
+
+for f in $files; do
+  case "$f" in
+    tests/golden/*) continue ;;
+  esac
+  case "$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')" in
+    *.pdf|*.zip|*.csv|*.xlsx|*.xls|*.eml|*.msg|*.env|*r2.toml|*denylist)
+      echo "pre-commit: refusing to commit $f (business data or secrets do not belong in this repo)" >&2
+      fail=1 ;;
+  esac
+done
+
+denylist="${BOOKKEEPER_CONFIG_DIR:-$HOME/.config/bookkeeper}/denylist"
+if [ -s "$denylist" ]; then
+  # Only added lines of the staged diff; never print the matched text itself.
+  patterns=$(mktemp)
+  trap 'rm -f "$patterns"' EXIT
+  grep -v '^[[:space:]]*$' "$denylist" | grep -v '^#' > "$patterns" || true
+  if [ -s "$patterns" ]; then
+    hits=$(git diff --cached -U0 --no-color | grep '^+' | grep -v '^+++' | grep -c -i -F -f "$patterns" || true)
+    if [ "$hits" -gt 0 ]; then
+      echo "pre-commit: $hits staged line(s) match the private denylist ($denylist); commit refused." >&2
+      echo "pre-commit: run 'git diff --cached | grep -n -i -F -f $denylist' privately to find them." >&2
+      fail=1
+    fi
+  fi
+fi
+
+exit $fail

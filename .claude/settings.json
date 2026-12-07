@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bk status)",
+      "Bash(bk status:*)",
+      "Bash(bk ingest:*)",
+      "Bash(bk text:*)",
+      "Bash(bk check:*)",
+      "Bash(bk verify)",
+      "Bash(bk verify:*)",
+      "Bash(bk list)",
+      "Bash(bk list:*)",
+      "Bash(bk show:*)",
+      "Bash(bk export)",
+      "Bash(bk export:*)",
+      "Bash(bk link:*)",
+      "Bash(bk gaps)",
+      "Bash(bk reconcile)",
+      "Bash(bk reconcile:*)",
+      "Bash(bk compare-legacy:*)",
+      "Bash(bk --help)",
+      "Bash(bk help:*)"
+    ],
+    "deny": [
+      "Read(~/.config/bookkeeper/r2.toml)",
+      "Bash(cat ~/.config/bookkeeper/r2.toml)"
+    ]
+  }
+}

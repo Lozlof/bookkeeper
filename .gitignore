@@ -1,0 +1,21 @@
+# Build output
+/target/
+
+# Never commit business data: documents, archives, sheets, mail, data dirs.
+*.pdf
+*.zip
+*.csv
+*.xlsx
+*.xls
+*.eml
+*.msg
+inbox/
+data/
+.env
+.env.*
+r2.toml
+denylist
+
+# Synthetic golden files used by tests are the only exception.
+!tests/golden/
+!tests/golden/**
