@@ -172,8 +172,32 @@ pub struct RemoveOp {
 #[serde(deny_unknown_fields)]
 pub struct LinkTxn {
     pub txn: String,
-    /// Expense id or `@label` of an add in the same proposal.
-    pub expense: String,
+    /// Expense id or `@label` of an add in the same proposal...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expense: Option<String>,
+    /// ...or several, when one charge pays for several entries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expenses: Vec<String>,
+}
+
+impl LinkTxn {
+    pub fn one(txn: &str, expense: &str) -> LinkTxn {
+        LinkTxn { txn: txn.to_string(), expense: Some(expense.to_string()), expenses: vec![] }
+    }
+    pub fn many(txn: &str, expenses: &[String]) -> LinkTxn {
+        if expenses.len() == 1 {
+            return LinkTxn::one(txn, &expenses[0]);
+        }
+        LinkTxn { txn: txn.to_string(), expense: None, expenses: expenses.to_vec() }
+    }
+    /// The linked refs, or None if not exactly one of `expense`/`expenses` is given.
+    pub fn targets(&self) -> Option<Vec<String>> {
+        match (&self.expense, self.expenses.is_empty()) {
+            (Some(e), true) => Some(vec![e.clone()]),
+            (None, false) => Some(self.expenses.clone()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

@@ -49,13 +49,24 @@ Use `[[amend]]` and `[[remove]]` with a `reason`. They're recorded in the entry'
 
 ## Monthly: card statements
 
-1. The owner provides each card's CSV export and statement PDF.
-2. `bk statements import <account> <csv> --pdf <statement.pdf> --from YYYY-MM-DD --to YYYY-MM-DD` (it commits to the data repo itself; there are no ledger entries to approve). If the CSV headers don't match, propose a `config.toml` change to the `[accounts.<a>.csv]` mapping, show the diff, and on approval run `bk config commit --reason "..."`.
-3. `bk reconcile` writes `proposals/<date>-reconcile-<account|all>.toml` with `[[link_txn]]` matches (same amount, closest date within the window), and lists what's left:
-   - **strict** account (business-only card): every charge needs an entry or a `[[mark_txn]]` with a reason.
-   - **ledger_only** account (mixed card): unmatched charges are probably personal. Ask the owner, then mark them `personal` once.
-4. Add entries or marks to the proposal → `bk check` → approval → `bk commit`.
-5. `bk gaps` lists recurring charges that look overdue. Ask about each one (cancelled? missing document?). If a subscription has ended, set `active = false` on its template via `[[update_merchant]]`.
+1. The owner provides each card's statement PDF. For a mixed card (`ledger_only`), only the statements that contain business charges are needed.
+2. Preview first: `bk statements import <account> --dry-run --pdf <statement.pdf>...`. Each PDF must prove itself or it is refused:
+   - the account number ends with the account's `account_ending`;
+   - every section's rows add up to the totals printed on the statement;
+   - opening balance + activity = closing balance;
+   - every row falls inside the billing period.
+   The preview lists every row (new / ignored / known), the balances, the coverage and any gaps between statements. A refusal means the layout changed or the file is wrong: report it, never work around it.
+3. Statement PDFs are uploaded to the locked `docs/` prefix and can never be deleted. Show the preview and get the owner's approval, then run the same command without `--dry-run`. It commits to the data repo itself.
+   - Payments, cash back and the like are auto-ignored by the account's `ignore_patterns`. A new pattern is a `config.toml` change: show the diff, and on approval run `bk config commit --reason "..."`.
+   - Accounts without a `statement` format take the issuer's CSV export instead: `--csv <file> [--pdf <statement.pdf>] [--from --to]`. Mismatched headers are fixed in the `[accounts.<a>.csv]` mapping, again through `bk config commit`.
+4. `bk reconcile [--account <a>]` writes `proposals/<date>-reconcile-<account|all>.toml` with `[[link_txn]]` matches, and lists what is left. Matching:
+   - same amount, closest date within the window;
+   - then one charge that pays several entries of one merchant whose amounts add up to it (`expenses = [...]`).
+   What is left depends on the account mode:
+   - **strict** account (business-only card): every charge, and every credit, needs an entry or a `[[mark_txn]]` with a reason. A credit is usually a refund: add a refund entry (`refund_of`), whose document can be the statement itself (`{ existing = "<statement sha prefix>", kind = "card-statement" }`).
+   - **ledger_only** account (mixed card): charges with no entry are personal. Once the owner confirms the rule for that card, `bk reconcile --account <a> --mark-rest-personal "<reason>"` also writes a `[[mark_txn]]` marking every leftover personal. Show the list and get approval like any proposal.
+5. Add entries or marks to the proposal → `bk check` → approval → `bk commit`.
+6. `bk gaps` lists recurring charges that look overdue. Ask about each one (cancelled? missing document?). If a subscription has ended, set `active = false` on its template via `[[update_merchant]]`.
 
 ## Audits
 
@@ -135,6 +146,10 @@ reason = "duplicate of 2026-0001"
 txn = "amex:2026-04-22:20.00:1a2b3c4d:1"  # id from bk reconcile / bk verify
 expense = "2026-0001"                     # or "@label"
 
+[[link_txn]]                              # one charge paying several entries
+txn = "amex:2026-04-22:40.00:5e6f7a8b:1"
+expenses = ["2026-0002", "2026-0003"]     # their amounts must add up to the charge
+
 [[mark_txn]]
 txn = "venture:2026-04-10:54.12:9f8e7d6c:1"
 status = "personal"                       # personal | ignored | unmatched
@@ -175,4 +190,5 @@ This writes the proposal plus `backfill-2025.report.md`. Go through every `(DECI
 
 - First-time setup is in `docs/SETUP.md`. `bk r2 selftest --lock-probe <a docs/ key>` must report the delete was refused.
 - `bk sync` retries uploads and the push after a failure.
+- Experiments on a scratch copy of the data repo (`BOOKKEEPER_DATA=<copy>`) must also set `BOOKKEEPER_STORE=none` (or `local:<dir>`) and `BOOKKEEPER_NO_PUSH=1`. Otherwise every import or commit syncs the scratch state to the real bucket.
 - If R2 credentials may have leaked, the owner revokes the token in Cloudflare. Documents under `docs/` can't be deleted. `bk verify --deep` shows whether anything changed.

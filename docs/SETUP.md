@@ -104,6 +104,6 @@ Do this from wherever you use the Proton / Amex / Capital One websites.
 | When | What |
 |---|---|
 | Each expense | Save the invoice/receipt PDF (print email-only receipts to PDF) → attach it in Claude → review the proposal → approve. |
-| Monthly, after statements close | Download both cards' CSV + statement PDF → give them to Claude for reconciliation. |
+| Monthly, after statements close | Download the business card's statement PDF, and the mixed card's when it has business charges → give them to Claude for reconciliation. |
 | When you want a graphical view | Ask for the xlsx → import it into Proton Sheets or another viewer. |
 | If the server may be compromised | Revoke the R2 token. Documents under `docs/` can't be deleted; `bk verify` compares the local copy, R2 and the ledger to detect tampering. |

@@ -569,7 +569,7 @@ pub fn show(env: &Env, id: &str) -> Result<Outcome> {
     let book = Book::load(&env.dir)?;
     let e = book.find(id).with_context(|| format!("no entry {id}"))?;
     let mut s = render::detail(&book, e);
-    for t in book.txns.txns.iter().filter(|t| t.expense.as_deref() == Some(id)) {
+    for t in book.txns.txns.iter().filter(|t| t.expenses.iter().any(|e| e == id)) {
         let _ = writeln!(s, "  Card transaction:  {} {} {} {}", t.id, t.date, t.amount.sheet(), t.description);
     }
     Ok(Outcome::ok(s))

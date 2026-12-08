@@ -263,15 +263,22 @@ impl DocStore for R2Store {
     }
 }
 
-/// The configured store: R2 if `r2.toml` exists, else `BOOKKEEPER_STORE=local:<dir>`, else none.
+/// The configured store. An explicit `BOOKKEEPER_STORE` always wins, so a
+/// scratch or dry-run data dir can never reach the real bucket:
+/// `local:<dir>` (a directory with the same lock rules) or `none`.
+/// Otherwise R2 if `r2.toml` exists, else none.
 pub fn open() -> Result<Option<Box<dyn DocStore>>> {
-    if let Some(c) = R2Config::load()? {
-        return Ok(Some(Box::new(R2Store::new(&c)?)));
+    if let Ok(s) = std::env::var("BOOKKEEPER_STORE") {
+        if let Some(dir) = s.strip_prefix("local:").filter(|d| !d.is_empty()) {
+            return Ok(Some(Box::new(LocalStore { root: PathBuf::from(dir), locked_prefix: Some("docs/".into()) })));
+        }
+        if s == "none" {
+            return Ok(None);
+        }
+        bail!("BOOKKEEPER_STORE must be `local:<dir>` or `none`");
     }
-    if let Ok(s) = std::env::var("BOOKKEEPER_STORE")
-        && let Some(dir) = s.strip_prefix("local:")
-    {
-        return Ok(Some(Box::new(LocalStore { root: PathBuf::from(dir), locked_prefix: Some("docs/".into()) })));
+    match R2Config::load()? {
+        Some(c) => Ok(Some(Box::new(R2Store::new(&c)?))),
+        None => Ok(None),
     }
-    Ok(None)
 }

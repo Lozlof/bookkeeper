@@ -177,8 +177,11 @@ pub struct Txn {
     pub amount: Cents,
     pub description: String,
     pub status: TxnStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expense: Option<String>,
+    /// Entries this charge pays for: usually one; several when one charge
+    /// covers several invoices (their amounts must add up to the charge).
+    /// Older files wrote a single `expense = "..."`; it still reads.
+    #[serde(default, alias = "expense", deserialize_with = "one_or_many", skip_serializing_if = "Vec::is_empty")]
+    pub expenses: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -192,8 +195,26 @@ pub struct StatementImport {
     #[serde(with = "crate::dates::serde_date")]
     pub to: Date,
     pub rows: u32,
+    /// Balances printed on a statement PDF, for continuity checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<Cents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closing: Option<Cents>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub documents: Vec<DocLink>,
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(s) => vec![s],
+        OneOrMany::Many(v) => v,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]

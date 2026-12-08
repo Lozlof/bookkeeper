@@ -55,9 +55,20 @@ Cloudflare R2 (S3 API) uses presigned requests (rusty-s3 + ureq), path-style, re
 
 Transactions get deterministic ids: `account:date:amount:sha8(description):occurrence`. Re-importing an overlapping statement is therefore idempotent.
 
+Statement PDFs are read from `pdftotext -layout` text by a reader per issuer layout (`statement` in the account config). A statement is imported only if it proves itself:
+- the account number ends with the configured `account_ending` (kept only in the private config);
+- each section's rows add up to the printed totals;
+- opening balance + activity = closing balance;
+- every row falls inside the billing period.
+
+Undated fee or interest lines become one row on the closing date. A statement that overlaps an earlier import of the account is refused. The balances are stored with each import, so the gaps between statements, and any break in the balance chain, are reported.
+
 Matching is greedy and deterministic:
 - Entries are taken in (date, id) order.
 - An entry matches a transaction on the same account with the same amount, choosing the closest date within the window (default ±5 days).
+- Then each transaction still unmatched is offered the smallest group of one merchant's unlinked entries, within the window, whose amounts add up to it (one charge paying several invoices). A transaction links to a list of entries, whose sum must equal the charge.
+- On a strict account, credits need a refund entry or a mark, like charges.
+- On a ledger_only account, `--mark-rest-personal` proposes marking every leftover personal, with one reason.
 
 Account modes:
 - `strict`: every charge needs an entry and every entry inside a statement period needs a charge.

@@ -5,7 +5,17 @@ fn esc(s: &str) -> String {
 }
 
 pub fn make_pdf(lines: &[&str]) -> Vec<u8> {
-    let mut content = String::from("BT /F1 11 Tf 14 TL 50 760 Td\n");
+    build(lines, "Helvetica", 11, 14)
+}
+
+/// Fixed-width text, so column layouts survive `pdftotext -layout`.
+#[allow(dead_code)]
+pub fn make_pdf_mono(lines: &[&str]) -> Vec<u8> {
+    build(lines, "Courier", 7, 9)
+}
+
+fn build(lines: &[&str], font: &str, size: u32, leading: u32) -> Vec<u8> {
+    let mut content = format!("BT /F1 {size} Tf {leading} TL 30 770 Td\n");
     for l in lines {
         content.push_str(&format!("({}) Tj T*\n", esc(l)));
     }
@@ -14,7 +24,7 @@ pub fn make_pdf(lines: &[&str]) -> Vec<u8> {
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".to_string(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+        format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} /Encoding /WinAnsiEncoding >>"),
         format!("<< /Length {} >>\nstream\n{}endstream", content.len(), content),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();

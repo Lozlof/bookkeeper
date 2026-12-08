@@ -22,7 +22,9 @@ pub const CONFIG: &str = r#"business_name = "Test Co"
 [accounts.biz]
 label = "Business card"
 reconcile = "strict"
-ignore_patterns = ["PAYMENT RECEIVED"]
+ignore_patterns = ["PAYMENT RECEIVED", "MOBILE PAYMENT"]
+statement = "amex"
+account_ending = "12345"
 [accounts.biz.csv]
 date = "Date"
 date_format = "%m/%d/%Y"
@@ -32,6 +34,9 @@ amount = "Amount"
 [accounts.mixed]
 label = "Mixed card"
 reconcile = "ledger_only"
+ignore_patterns = ["MOBILE PYMT", "CASH BACK REWARD"]
+statement = "capital_one"
+account_ending = "9876"
 [accounts.mixed.csv]
 date = "Transaction Date"
 date_format = "%Y-%m-%d"

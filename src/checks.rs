@@ -363,38 +363,50 @@ fn reconciliation(book: &Book, opts: &Opts) -> Vec<Finding> {
         }
         match t.status {
             TxnStatus::Matched => {
-                let Some(eid) = t.expense.as_deref() else {
+                if t.expenses.is_empty() {
                     out.push(Finding::error("RECON_BAD_LINK", None, format!("transaction {} is matched to nothing", t.id)));
                     continue;
-                };
-                linked.entry(eid).or_default().push(&t.id);
-                match book.find(eid) {
-                    None => {
-                        out.push(Finding::error("RECON_BAD_LINK", Some(eid), format!("transaction {} is matched to a missing entry", t.id)))
+                }
+                let mut sum = Cents::ZERO;
+                let mut complete = true;
+                for eid in &t.expenses {
+                    linked.entry(eid).or_default().push(&t.id);
+                    let Some(e) = book.find(eid) else {
+                        out.push(Finding::error(
+                            "RECON_BAD_LINK",
+                            Some(eid),
+                            format!("transaction {} is matched to a missing entry", t.id),
+                        ));
+                        complete = false;
+                        continue;
+                    };
+                    sum += e.amount;
+                    if book.config.payment_account(&e.payment) != Some(t.account.as_str()) {
+                        out.push(Finding::error(
+                            "RECON_BAD_LINK",
+                            Some(eid),
+                            format!("transaction {} is on {}, but the entry was paid with {}", t.id, t.account, e.payment),
+                        ));
                     }
-                    Some(e) => {
-                        if book.config.payment_account(&e.payment) != Some(t.account.as_str()) {
-                            out.push(Finding::error(
-                                "RECON_BAD_LINK",
-                                Some(eid),
-                                format!("transaction {} is on {}, but the entry was paid with {}", t.id, t.account, e.payment),
-                            ));
-                        }
-                        if e.amount != t.amount {
-                            out.push(Finding::error(
-                                "RECON_BAD_LINK",
-                                Some(eid),
-                                format!("transaction {} is {} but the entry is {}", t.id, t.amount.sheet(), e.amount.sheet()),
-                            ));
-                        }
-                        if crate::dates::days_between(e.date, t.date).abs() > window {
-                            out.push(Finding::warn(
-                                "RECON_DATE_GAP",
-                                Some(eid),
-                                format!("transaction {} posted {} vs entry {}", t.id, t.date, e.date),
-                            ));
-                        }
+                    if crate::dates::days_between(e.date, t.date).abs() > window {
+                        out.push(Finding::warn(
+                            "RECON_DATE_GAP",
+                            Some(eid),
+                            format!("transaction {} posted {} vs entry {}", t.id, t.date, e.date),
+                        ));
                     }
+                }
+                if complete && sum != t.amount {
+                    let what = if t.expenses.len() == 1 {
+                        "the entry is".to_string()
+                    } else {
+                        format!("its {} entries add up to", t.expenses.len())
+                    };
+                    out.push(Finding::error(
+                        "RECON_BAD_LINK",
+                        Some(&t.expenses[0]),
+                        format!("transaction {} is {} but {what} {}", t.id, t.amount.sheet(), sum.sheet()),
+                    ));
                 }
             }
             TxnStatus::Personal | TxnStatus::Ignored => {
@@ -408,12 +420,13 @@ fn reconciliation(book: &Book, opts: &Opts) -> Vec<Finding> {
             }
             TxnStatus::Unmatched => {
                 let strict = book.config.accounts.get(&t.account).is_some_and(|a| a.reconcile == crate::config::ReconcileMode::Strict);
-                if strict && t.amount > Cents::ZERO {
+                if strict && t.amount != Cents::ZERO {
+                    let what = if t.amount > Cents::ZERO { "has no entry" } else { "is a credit with no refund entry (or mark it)" };
                     out.push(Finding::new(
                         sev,
                         "RECON_UNMATCHED_TXN",
                         None,
-                        format!("{} {} {:?} has no entry", t.id, t.amount.sheet(), t.description),
+                        format!("{} {} {:?} {what}", t.id, t.amount.sheet(), t.description),
                     ));
                 }
             }
@@ -427,7 +440,7 @@ fn reconciliation(book: &Book, opts: &Opts) -> Vec<Finding> {
     for e in book.all_expenses() {
         let Some(acct) = book.config.payment_account(&e.payment) else { continue };
         let mode = book.config.accounts.get(acct).map(|a| a.reconcile);
-        if mode == Some(crate::config::ReconcileMode::None) || e.amount <= Cents::ZERO {
+        if mode == Some(crate::config::ReconcileMode::None) || e.amount == Cents::ZERO {
             continue;
         }
         let covered = book.txns.coverage(acct).iter().any(|(a, b)| e.date >= *a && e.date <= *b);

@@ -170,3 +170,22 @@ fn local_store_lock_semantics() {
     assert!(locked.put(KEY, b"y", "def", "application/pdf").is_err());
     assert!(locked.put("docs/../escape.pdf", b"y", "def", "application/pdf").is_err());
 }
+
+/// A scratch run that names its own store must never reach the configured
+/// bucket, even when r2.toml exists.
+#[test]
+fn explicit_store_env_overrides_r2() {
+    let s3 = FakeS3::start("testbucket");
+    let mut t = T::new();
+    t.use_r2(&s3.endpoint);
+    let local = t.tmp.path().join("scratch-store");
+    let out = t.bk(&["sync"]).env("BOOKKEEPER_STORE", format!("local:{}", local.display())).output().unwrap();
+    assert!(out.status.success());
+    let out = String::from_utf8_lossy(&out.stdout);
+    assert!(out.contains("local") && !out.contains("R2 bucket"), "{out}");
+    let out = t.bk(&["sync"]).env("BOOKKEEPER_STORE", "none").output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("none configured"));
+    let out = t.bk(&["sync"]).env("BOOKKEEPER_STORE", "r2please").output().unwrap();
+    assert!(!out.status.success());
+    assert!(s3.state.lock().unwrap().requests.is_empty(), "the bucket was contacted");
+}

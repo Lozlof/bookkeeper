@@ -116,6 +116,10 @@ enum Cmd {
     Reconcile {
         #[arg(long)]
         account: Option<String>,
+        /// ledger_only accounts: also propose marking every charge left
+        /// unmatched as personal, with this reason.
+        #[arg(long, value_name = "REASON")]
+        mark_rest_personal: Option<String>,
     },
     /// Recurring charges that look overdue.
     Gaps,
@@ -137,12 +141,18 @@ enum R2Cmd {
 
 #[derive(Subcommand)]
 enum StmtCmd {
-    /// Import an account's transaction CSV (plus statement PDFs).
+    /// Import card transactions: statement PDFs (accounts with a `statement`
+    /// format; each PDF must reconcile to its own totals), or a CSV export
+    /// with optional PDFs archived alongside.
     Import {
         account: String,
-        csv: PathBuf,
         #[arg(long)]
+        csv: Option<PathBuf>,
+        #[arg(long, num_args = 1..)]
         pdf: Vec<PathBuf>,
+        /// Parse and report; write nothing.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         from: Option<String>,
         #[arg(long)]
@@ -197,15 +207,15 @@ fn run(cli: Cli) -> Result<Outcome> {
         Cmd::R2 { cmd: R2Cmd::Selftest { lock_probe } } => ops::r2_selftest(&env, lock_probe.as_deref()),
         Cmd::ImportLegacy { csv, docs, year, out } => legacy::import(&env, &csv, &docs, year, &out),
         Cmd::CompareLegacy { csv, year } => legacy::compare(&env, &csv, year),
-        Cmd::Statements { cmd: StmtCmd::Import { account, csv, pdf, from, to } } => {
+        Cmd::Statements { cmd: StmtCmd::Import { account, csv, pdf, dry_run, from, to } } => {
             let range = match (from, to) {
                 (Some(a), Some(b)) => Some((dates::parse_iso(&a)?, dates::parse_iso(&b)?)),
                 (None, None) => None,
                 _ => anyhow::bail!("give both --from and --to, or neither"),
             };
-            statements::import(&env, &account, &csv, &pdf, range)
+            statements::import(&env, &statements::ImportArgs { account: &account, csv: csv.as_deref(), pdfs: &pdf, range, dry_run })
         }
-        Cmd::Reconcile { account } => statements::reconcile(&env, account.as_deref()),
+        Cmd::Reconcile { account, mark_rest_personal } => statements::reconcile(&env, account.as_deref(), mark_rest_personal.as_deref()),
         Cmd::Gaps => {
             let book = bookkeeper::ledger::Book::load(&env.dir)?;
             let g = gaps::gaps(&book, dates::today());

@@ -20,5 +20,6 @@ pub mod ops;
 pub mod proposal;
 pub mod render;
 pub mod staging;
+pub mod statement_pdf;
 pub mod statements;
 pub mod store;

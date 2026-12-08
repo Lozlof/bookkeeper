@@ -44,14 +44,17 @@ fn strict_account_two_way_reconciliation() {
         "biz-1.csv",
         "\u{feff}Date,Description,Amount\n04/22/2026,ACME CLOUD INC,20.00\n05/01/2026,PAYMENT RECEIVED - THANK YOU,-40.00\n05/10/2026,SOME SHOP,12.00\n",
     );
-    let out = t.ok(&["statements", "import", "biz", &c1, "--from", "2026-04-01", "--to", "2026-05-15"]);
-    assert!(out.contains("Imported 3 transactions (1 auto-ignored, 0 already known) for biz 2026-04-01..2026-05-15"), "{out}");
+    let out = t.ok(&["statements", "import", "biz", "--csv", &c1, "--from", "2026-04-01", "--to", "2026-05-15"]);
+    assert!(
+        out.contains("biz-1.csv: 2026-04-01..2026-05-15, 3 rows") && out.contains("3 new transactions (1 auto-ignored), 0 already known."),
+        "{out}"
+    );
     // Same file again.
-    assert!(t.ok(&["statements", "import", "biz", &c1]).contains("was already imported"));
+    assert!(t.ok(&["statements", "import", "biz", "--csv", &c1]).contains("was already imported"));
     // Overlapping second statement: the 05/10 row is already known.
     let c2 = csv(&t, "biz-2.csv", "Date,Description,Amount\n05/10/2026,SOME SHOP,12.00\n05/21/2026,ACME CLOUD INC,20.00\n");
-    let out = t.ok(&["statements", "import", "biz", &c2, "--from", "2026-05-10", "--to", "2026-06-10"]);
-    assert!(out.contains("Imported 1 transactions (0 auto-ignored, 1 already known)"), "{out}");
+    let out = t.ok(&["statements", "import", "biz", "--csv", &c2, "--from", "2026-05-10", "--to", "2026-06-10"]);
+    assert!(out.contains("1 new transactions (0 auto-ignored), 1 already known."), "{out}");
 
     // Before reconciling: verify flags both directions as errors.
     let (code, out) = t.run(&["verify"]);
@@ -81,7 +84,7 @@ fn strict_account_two_way_reconciliation() {
     let v = t.ok(&["verify"]);
     assert!(v.contains("Result: VERIFIED"), "{v}");
     let tx = t.read("ledger/transactions.toml");
-    assert!(tx.contains("status = \"personal\"") && tx.contains("expense = \"2026-0002\""), "{tx}");
+    assert!(tx.contains("status = \"personal\"") && tx.contains("expenses = [\"2026-0002\"]"), "{tx}");
 
     // Reconcile again: nothing left to do.
     let out = t.ok(&["reconcile"]);
@@ -90,8 +93,8 @@ fn strict_account_two_way_reconciliation() {
     // A wrong link (amount differs) is refused.
     add(&t, 3, "2026-06-01", "June 1, 2026", "biz");
     let c3 = csv(&t, "biz-3.csv", "Date,Description,Amount\n06/01/2026,ACME CLOUD INC,21.00\n");
-    let out = t.ok(&["statements", "import", "biz", &c3]);
-    assert!(out.contains("Imported 1"), "{out}");
+    let out = t.ok(&["statements", "import", "biz", "--csv", &c3]);
+    assert!(out.contains("1 new transactions"), "{out}");
     let out = t.run(&["verify"]).1;
     let id = out.split_whitespace().find(|w| w.starts_with("biz:2026-06-01:")).unwrap_or_else(|| panic!("{out}")).to_string();
     let p = t.proposal("bad-link.toml", &format!("[[link_txn]]\ntxn = \"{id}\"\nexpense = \"2026-0003\"\n"));
@@ -111,8 +114,8 @@ fn ledger_only_account_with_debit_credit_columns() {
         "mixed.csv",
         "Transaction Date,Posted Date,Description,Debit,Credit\n2026-03-04,2026-03-05,ACME CLOUD,20.00,\n2026-03-10,2026-03-11,GROCERY STORE,54.12,\n2026-03-15,2026-03-15,REFUND SHOP,,5.00\n",
     );
-    let out = t.ok(&["statements", "import", "mixed", &c, "--from", "2026-03-01", "--to", "2026-03-31"]);
-    assert!(out.contains("Imported 3 transactions"), "{out}");
+    let out = t.ok(&["statements", "import", "mixed", "--csv", &c, "--from", "2026-03-01", "--to", "2026-03-31"]);
+    assert!(out.contains("3 new transactions"), "{out}");
     let tx = t.read("ledger/transactions.toml");
     assert!(tx.contains("amount = \"-5.00\"") && tx.contains("amount = \"54.12\""), "{tx}");
 
@@ -134,19 +137,19 @@ fn ledger_only_account_with_debit_credit_columns() {
 fn import_errors() {
     let t = T::new();
     let c = csv(&t, "bad.csv", "Date,Desc,Amount\n04/22/2026,X,1.00\n");
-    let (code, out) = t.run(&["statements", "import", "biz", &c]);
+    let (code, out) = t.run(&["statements", "import", "biz", "--csv", &c]);
     assert_eq!(code, 2);
     assert!(out.contains("column \"Description\" not found"), "{out}");
     let c = csv(&t, "bad2.csv", "Date,Description,Amount\n2026-04-22,X,1.00\n");
-    let (_, out) = t.run(&["statements", "import", "biz", &c]);
+    let (_, out) = t.run(&["statements", "import", "biz", "--csv", &c]);
     assert!(out.contains("does not match \"%m/%d/%Y\""), "{out}");
-    let (_, out) = t.run(&["statements", "import", "nope", &c]);
+    let (_, out) = t.run(&["statements", "import", "nope", "--csv", &c]);
     assert!(out.contains("unknown account \"nope\""), "{out}");
     // Statement PDFs are archived as card-statement documents.
     let good = csv(&t, "good.csv", "Date,Description,Amount\n04/22/2026,X,1.00\n");
     let pdf = t.pdf("stmt.pdf", &["Statement closing 04/30/2026", "New balance $1.00"]);
-    let out = t.ok(&["statements", "import", "biz", &good, "--pdf", pdf.to_str().unwrap()]);
-    assert!(out.contains("Imported 1"), "{out}");
+    let out = t.ok(&["statements", "import", "biz", "--csv", &good, "--pdf", pdf.to_str().unwrap()]);
+    assert!(out.contains("1 new transactions"), "{out}");
     let tx = t.read("ledger/transactions.toml");
     assert!(tx.contains("kind = \"card-statement\"") && tx.contains("docs/statements/biz/2026/"), "{tx}");
     assert!(!t.ok(&["status"]).contains("UNCOMMITTED"), "data repo should be committed");

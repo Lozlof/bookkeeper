@@ -146,6 +146,23 @@ pub struct Account {
     /// auto-ignored on import (card payments, autopay credits...).
     #[serde(default)]
     pub ignore_patterns: Vec<String>,
+    /// Layout of the issuer's monthly statement PDF, for `bk statements import --pdf`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement: Option<StatementFormat>,
+    /// Last digits of the account number as printed on the statement. A PDF
+    /// whose account number does not end with this is refused. Private data:
+    /// lives only in the data repo's config.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_ending: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatementFormat {
+    /// American Express business card statement.
+    Amex,
+    /// Capital One credit card statement.
+    CapitalOne,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -258,6 +275,8 @@ impl DataConfig {
                     charges_positive: true,
                 }),
                 ignore_patterns: vec!["PAYMENT RECEIVED".into(), "AUTOPAY".into()],
+                statement: None,
+                account_ending: None,
             },
         );
         let mut payments = BTreeMap::new();

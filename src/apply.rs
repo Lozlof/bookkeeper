@@ -258,9 +258,9 @@ pub fn apply(book: &Book, p: &Proposal, ctx: &Ctx) -> Applied {
         match l.expenses.iter().position(|e| e.id == r.id) {
             Some(i) => {
                 let e = l.expenses.remove(i);
-                for t in b.txns.txns.iter_mut().filter(|t| t.expense.as_deref() == Some(r.id.as_str())) {
+                for t in b.txns.txns.iter_mut().filter(|t| t.expenses.contains(&r.id)) {
                     t.status = TxnStatus::Unmatched;
-                    t.expense = None;
+                    t.expenses.clear();
                     txn_changes.push(format!("{} unmatched (entry {} removed)", t.id, r.id));
                 }
                 removed.push((e, r.reason.clone()));
@@ -409,18 +409,29 @@ pub fn apply(book: &Book, p: &Proposal, ctx: &Ctx) -> Applied {
 
     // Transactions
     for lt in &p.link_txn {
-        let Some(eid) = resolve_ref(&lt.expense, &labels) else {
-            findings.push(Finding::error("RECON_BAD_LINK", None, format!("unknown label {}", lt.expense)));
+        let Some(refs) = lt.targets() else {
+            findings.push(Finding::error("RECON_BAD_LINK", None, format!("{}: give exactly one of `expense` or `expenses`", lt.txn)));
             continue;
         };
+        let mut eids = vec![];
+        for r in &refs {
+            match resolve_ref(r, &labels) {
+                Some(id) if !eids.contains(&id) => eids.push(id),
+                Some(id) => findings.push(Finding::error("RECON_BAD_LINK", Some(&id), format!("{}: listed twice", lt.txn))),
+                None => findings.push(Finding::error("RECON_BAD_LINK", None, format!("unknown label {r}"))),
+            }
+        }
+        if eids.len() != refs.len() {
+            continue;
+        }
         match b.txns.txns.iter_mut().find(|t| t.id == lt.txn) {
             None => findings.push(Finding::error("UNKNOWN_TXN", None, format!("no transaction {}", lt.txn))),
             Some(t) => {
                 t.status = TxnStatus::Matched;
-                t.expense = Some(eid.clone());
+                t.expenses = eids.clone();
                 t.reason = None;
-                touched.insert(eid.clone());
-                txn_changes.push(format!("{} matched to {eid}", lt.txn));
+                touched.extend(eids.iter().cloned());
+                txn_changes.push(format!("{} matched to {}", lt.txn, eids.join(" + ")));
             }
         }
     }
@@ -437,7 +448,7 @@ pub fn apply(book: &Book, p: &Proposal, ctx: &Ctx) -> Applied {
             None => findings.push(Finding::error("UNKNOWN_TXN", None, format!("no transaction {}", mt.txn))),
             Some(t) => {
                 t.status = mt.status;
-                t.expense = None;
+                t.expenses.clear();
                 t.reason = if mt.reason.trim().is_empty() { None } else { Some(mt.reason.clone()) };
                 txn_changes.push(format!("{} marked {:?}: {}", mt.txn, mt.status, mt.reason));
             }
