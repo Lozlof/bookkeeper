@@ -331,3 +331,15 @@ fn config_commit_only_commits_config() {
     let out = t.ok(&["config", "commit", "--reason", "rename"]);
     assert!(out.contains("Committed config change"), "{out}");
 }
+
+#[test]
+fn commit_with_relative_path_archives_and_removes_draft() {
+    let t = T::new();
+    let p = t.proposal("rel.toml", ACME);
+    let fp = T::fingerprint(&t.ok(&["check", p.to_str().unwrap()]));
+    let o = t.bk(&["commit", "proposals/rel.toml", "--expect", &fp]).current_dir(&t.data).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!p.exists(), "draft should be removed after commit");
+    let applied: Vec<_> = std::fs::read_dir(t.data.join("proposals/applied")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(applied.iter().any(|n| n.to_string_lossy().ends_with("-rel.toml")), "{applied:?}");
+}

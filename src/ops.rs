@@ -303,7 +303,11 @@ pub fn commit(env: &Env, proposal: &Path, expect: &str) -> Result<Outcome> {
     let name = proposal.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "proposal.toml".into());
     let applied_path = dir.join("proposals").join("applied").join(format!("{stamp}-{}-{name}", c.fp));
     write_atomic(&applied_path, &c.bytes)?;
-    if proposal.starts_with(dir.join("proposals")) && proposal.parent() == Some(&dir.join("proposals")) {
+    // Drafts in proposals/ are removed once archived (paths compared canonically,
+    // so a relative path given from inside the data repo works too).
+    let drafts = std::fs::canonicalize(dir.join("proposals")).ok();
+    let parent = std::fs::canonicalize(proposal).ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    if drafts.is_some() && parent == drafts {
         let _ = std::fs::remove_file(proposal);
     }
     // 4. Git commit.
